@@ -471,6 +471,7 @@ public fun PlaylistMenu(
                             ListQueue(
                                 title = playlist.playlist.name,
                                 items = songs.map(Song::toMediaItem),
+                                playlistId = playlist.id,
                             ),
                         )
                     },
@@ -483,10 +484,13 @@ public fun PlaylistMenu(
                     enabled = hasSongs,
                     onClick = {
                         onDismiss()
-                        playerConnection.playQueue(
+                        // Aleatório de verdade (permite o aleatório inteligente) e com a origem registrada.
+                        playerConnection.service.playQueueShuffled(
                             ListQueue(
                                 title = playlist.playlist.name,
-                                items = songs.shuffled().map(Song::toMediaItem),
+                                items = songs.map(Song::toMediaItem),
+                                startIndex = songs.indices.random(),
+                                playlistId = playlist.id,
                             ),
                         )
                     },
