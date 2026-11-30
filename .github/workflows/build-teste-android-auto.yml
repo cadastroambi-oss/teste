@@ -6,6 +6,7 @@ on:
     branches:
       - android-auto-sugestoes
       - android-auto-v16
+      - android-auto-v161
 
 permissions:
   contents: write
