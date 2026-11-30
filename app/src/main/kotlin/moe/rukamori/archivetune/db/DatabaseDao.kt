@@ -83,6 +83,10 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE isLocal = 0 AND id IN (SELECT songId FROM playlist_song_map)")
     fun playlistSongsForAutoDownload(): Flow<List<SongEntity>>
 
+    /** Playlists com este nome exato (para descobrir de qual playlist a fila veio). */
+    @Query("SELECT id FROM playlist WHERE name = :name")
+    fun playlistIdsByName(name: String): List<String>
+
     @Transaction
     @Query("SELECT song.* FROM song INNER JOIN format ON format.id = song.id WHERE song.isLocal = 0")
     fun downloadedSongsList(): List<Song>

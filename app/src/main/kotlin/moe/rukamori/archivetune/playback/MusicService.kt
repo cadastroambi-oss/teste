@@ -597,10 +597,35 @@ class MusicService :
     private var membershipJob: Job? = null
 
     private fun refreshTargetPlaylistMembership() {
-        val target = queueSourcePlaylistId.value ?: queueOriginPlaylistId.value
         val songId = player.currentMediaItem?.mediaId
+        val title = queueTitle
+        val sampleIds =
+            (0 until player.mediaItemCount)
+                .map { player.getMediaItemAt(it) }
+                .filterNot { it.isSmartShuffleRecommendation }
+                .take(20)
+                .map { it.mediaId }
         membershipJob?.cancel()
         membershipJob = scope.launch {
+            // A playlist pode ter começado por qualquer caminho (menu, Biblioteca, fila restaurada
+            // ao reabrir o app...). Se a origem não foi registrada, descobre pela fila: uma playlist
+            // com o mesmo nome da fila e que contém a maior parte das músicas dela.
+            if (queueSourcePlaylistId.value == null && queueOriginPlaylistId.value == null &&
+                !title.isNullOrBlank() && sampleIds.isNotEmpty()
+            ) {
+                val inferred =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            database.playlistIdsByName(title).singleOrNull()?.takeIf { id ->
+                                database.playlistDuplicates(id, sampleIds).size * 2 >= sampleIds.size
+                            }
+                        }.getOrNull()
+                    }
+                if (inferred != null && queueSourcePlaylistId.value == null && queueOriginPlaylistId.value == null) {
+                    queueOriginPlaylistId.value = inferred
+                }
+            }
+            val target = queueSourcePlaylistId.value ?: queueOriginPlaylistId.value
             val inPlaylist =
                 if (target == null || songId == null) {
                     false
