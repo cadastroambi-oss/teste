@@ -1472,7 +1472,7 @@ class MusicService :
             toggleSmartShuffle = ::toggleSmartShuffle
             addToSourcePlaylist = {
                 scope.launch {
-                    addCurrentSongToSourcePlaylist()
+                    toggleCurrentSongInSourcePlaylist()
                     refreshTargetPlaylistMembership()
                 }
             }
@@ -4489,7 +4489,55 @@ class MusicService :
         else -> getString(R.string.action_shuffle_on)
     }
 
-    enum class AddToSourcePlaylistResult { ADDED, ALREADY_IN_PLAYLIST, FAILED }
+    enum class AddToSourcePlaylistResult { ADDED, ALREADY_IN_PLAYLIST, REMOVED, FAILED }
+
+    /** Botão ✓/+: se a música já está na playlist tocando, tira; senão, adiciona. */
+    suspend fun toggleCurrentSongInSourcePlaylist(): AddToSourcePlaylistResult {
+        val result = addCurrentSongToSourcePlaylist()
+        if (result != AddToSourcePlaylistResult.ALREADY_IN_PLAYLIST) return result
+        return removeCurrentSongFromSourcePlaylist()
+    }
+
+    private suspend fun removeCurrentSongFromSourcePlaylist(): AddToSourcePlaylistResult {
+        val playlistId = queueSourcePlaylistId.value ?: queueOriginPlaylistId.value
+            ?: return AddToSourcePlaylistResult.FAILED
+        val songId = player.currentMediaItem?.mediaId ?: return AddToSourcePlaylistResult.FAILED
+        val loggedIn = moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie(
+            dataStore.get(moe.rukamori.archivetune.constants.InnerTubeCookieKey, ""),
+        )
+        return withContext(Dispatchers.IO) {
+            try {
+                val playlist = database.playlist(playlistId).first()
+                    ?: return@withContext AddToSourcePlaylistResult.FAILED
+                val maps = database.playlistSongMaps(songId).filter { it.playlistId == playlistId }
+                if (maps.isEmpty()) return@withContext AddToSourcePlaylistResult.REMOVED
+                val browseId = playlist.playlist.browseId
+                if (loggedIn && browseId != null) {
+                    for (map in maps) {
+                        if (moe.rukamori.archivetune.ui.menu.removeSongFromRemotePlaylist(browseId, map).isFailure) {
+                            return@withContext AddToSourcePlaylistResult.FAILED
+                        }
+                    }
+                }
+                // Remove do fim para o começo, mantendo as posições das outras músicas certas.
+                for (map in maps.sortedByDescending { it.position }) {
+                    database.withTransaction {
+                        val maxPosition = maxPlaylistSongPosition(map.playlistId) ?: map.position
+                        if (map.position < maxPosition) {
+                            move(map.playlistId, map.position, maxPosition)
+                        }
+                        delete(map.copy(position = maxPosition))
+                    }
+                }
+                AddToSourcePlaylistResult.REMOVED
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.w(error, "Failed to remove song from source playlist")
+                AddToSourcePlaylistResult.FAILED
+            }
+        }
+    }
 
     /** Adiciona a música tocando à playlist de onde o mix saiu (um toque, sem abrir lista). */
     suspend fun addCurrentSongToSourcePlaylist(): AddToSourcePlaylistResult {

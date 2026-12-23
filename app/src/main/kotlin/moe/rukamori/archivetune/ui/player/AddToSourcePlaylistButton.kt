@@ -94,14 +94,14 @@ internal fun AddToSourcePlaylistButton(
         onClick = {
             when {
                 playlistId == null -> showChooser = true
-                inPlaylist ->
-                    Toast.makeText(context, context.getString(R.string.already_in_source_playlist, playlistName), Toast.LENGTH_SHORT).show()
                 else -> scope.launch {
-                    val message = when (playerConnection.service.addCurrentSongToSourcePlaylist()) {
+                    val message = when (playerConnection.service.toggleCurrentSongInSourcePlaylist()) {
                         MusicService.AddToSourcePlaylistResult.ADDED ->
                             context.getString(R.string.added_to_source_playlist, playlistName)
                         MusicService.AddToSourcePlaylistResult.ALREADY_IN_PLAYLIST ->
                             context.getString(R.string.already_in_source_playlist, playlistName)
+                        MusicService.AddToSourcePlaylistResult.REMOVED ->
+                            context.getString(R.string.removed_from_source_playlist, playlistName)
                         MusicService.AddToSourcePlaylistResult.FAILED ->
                             context.getString(R.string.add_to_source_playlist_failed)
                     }
