@@ -1906,10 +1906,24 @@ class MusicService :
                     }
 
                     var restoredQueue = false
+                    // De qual playlist a fila veio (para o botão de adicionar à playlist continuar
+                    // valendo quando o app reabre, ex.: ao ligar o carro).
+                    val originPrefs = getSharedPreferences(QUEUE_ORIGIN_PREFS, MODE_PRIVATE)
+                    val savedSource = originPrefs.getString(QUEUE_ORIGIN_SOURCE, null)
+                    val savedOrigin = originPrefs.getString(QUEUE_ORIGIN_ORIGIN, null)
                     try {
                         persistedQueue?.let { queue ->
                             restorePersistentQueue(queue)
                             restoredQueue = true
+                        }
+                        if (restoredQueue && (savedSource != null || savedOrigin != null)) {
+                            withContext(Dispatchers.Main) {
+                                if (queueSourcePlaylistId.value == null && queueOriginPlaylistId.value == null) {
+                                    queueSourcePlaylistId.value = savedSource
+                                    queueOriginPlaylistId.value = savedOrigin
+                                }
+                                refreshTargetPlaylistMembership()
+                            }
                         }
                         persistedPlayerState?.let { playerState ->
                             restorePersistentPlayerState(playerState, restoredQueue)
@@ -1928,6 +1942,15 @@ class MusicService :
             withContext(Dispatchers.Main) {
                 queueRestoreCompleted.value = true
             }
+            // Só começa a gravar depois da restauração, para não apagar o que estava salvo.
+            combine(queueSourcePlaylistId, queueOriginPlaylistId) { source, origin -> source to origin }
+                .distinctUntilChanged()
+                .collect { (source, origin) ->
+                    getSharedPreferences(QUEUE_ORIGIN_PREFS, MODE_PRIVATE).edit()
+                        .putString(QUEUE_ORIGIN_SOURCE, source)
+                        .putString(QUEUE_ORIGIN_ORIGIN, origin)
+                        .apply()
+                }
         }
 
         scope.launch {
@@ -9606,6 +9629,9 @@ class MusicService :
         const val CHUNK_LENGTH = 8 * 1024 * 1024L
         val RETRYABLE_STREAM_RESPONSE_CODES = setOf(403, 404, 410, 416)
         const val PERSISTENT_QUEUE_FILE = "persistent_queue.data"
+        private const val QUEUE_ORIGIN_PREFS = "queue_playlist_origin"
+        private const val QUEUE_ORIGIN_SOURCE = "source"
+        private const val QUEUE_ORIGIN_ORIGIN = "origin"
         const val PERSISTENT_AUTOMIX_FILE = "persistent_automix.data"
         const val PERSISTENT_PLAYER_STATE_FILE = "persistent_player_state.data"
         const val MAX_CONSECUTIVE_ERR = 5
