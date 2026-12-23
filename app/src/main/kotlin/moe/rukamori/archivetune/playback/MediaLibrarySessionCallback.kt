@@ -209,14 +209,15 @@ class MediaLibrarySessionCallback
         private fun stripSuggestionStamp(id: String): String =
             if (id.contains(SUGGESTION_STAMP)) id.replace(SUGGESTION_STAMP_REGEX, "") else id
 
-        private fun MutableList<MediaItem>.stripSuggestionStamps() {
-            for (i in indices) {
-                val item = this[i]
+        // A lista que chega do sistema é somente leitura: devolve uma cópia nova, sem as marcas.
+        private fun List<MediaItem>.withoutSuggestionStamps(): MutableList<MediaItem> =
+            mapTo(mutableListOf()) { item ->
                 if (item.mediaId.contains(SUGGESTION_STAMP)) {
-                    this[i] = item.buildUpon().setMediaId(stripSuggestionStamp(item.mediaId)).build()
+                    item.buildUpon().setMediaId(stripSuggestionStamp(item.mediaId)).build()
+                } else {
+                    item
                 }
             }
-        }
 
         fun release() {
             scope.cancel()
@@ -1432,12 +1433,12 @@ class MediaLibrarySessionCallback
         override fun onSetMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
-            mediaItems: MutableList<MediaItem>,
+            stampedMediaItems: MutableList<MediaItem>,
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
             scope.future(Dispatchers.IO) {
-                mediaItems.stripSuggestionStamps()
+                val mediaItems = stampedMediaItems.withoutSuggestionStamps()
                 // Pede à página "Para você" que recarregue (com marcas novas) depois de começar a tocar.
                 (mediaSession as? MediaLibraryService.MediaLibrarySession)?.let { library ->
                     scope.launch(Dispatchers.Main) {
@@ -1727,10 +1728,10 @@ class MediaLibrarySessionCallback
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
-            mediaItems: MutableList<MediaItem>,
+            stampedMediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> =
             scope.future(Dispatchers.IO) {
-                mediaItems.stripSuggestionStamps()
+                val mediaItems = stampedMediaItems.withoutSuggestionStamps()
                 mediaItems
                     .flatMap { item ->
                         val query = item.voiceSearchQuery()
