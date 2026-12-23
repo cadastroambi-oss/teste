@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
@@ -106,6 +107,8 @@ class MediaLibrarySessionCallback
         var toggleStartRadio: () -> Unit = {}
         var cycleShuffleMode: () -> Unit = {}
         var addToSourcePlaylist: () -> Unit = {}
+        var togglePlainShuffle: () -> Unit = {}
+        var toggleSmartShuffle: () -> Unit = {}
         var onCarQueueOrigin: (String?) -> Unit = {}
         var toggleLibrary: () -> Unit = {}
         var toggleDownload: () -> Unit = {}
@@ -180,6 +183,8 @@ class MediaLibrarySessionCallback
                 .add(MediaSessionConstants.CommandSeekForwardIncrement)
                 .add(MediaSessionConstants.CommandSkipPrevious)
                 .add(MediaSessionConstants.CommandAddToSourcePlaylist)
+                .add(MediaSessionConstants.CommandTogglePlainShuffle)
+                .add(MediaSessionConstants.CommandToggleSmartShuffle)
                 .build()
             builder
                 .setAvailableSessionCommands(availableSessionCommands)
@@ -195,6 +200,23 @@ class MediaLibrarySessionCallback
 
         fun isCarController(session: MediaSession, controller: MediaSession.ControllerInfo): Boolean =
             session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
+
+        // A página "Para você" da meia tela (montada pelo app Google) esconde o que já foi tocado,
+        // reconhecendo pelo mediaId. Cada vez que a lista é pedida, curtidas e playlists ganham
+        // uma marca nova (~s<hora>) para continuarem aparecendo; a marca é tirada ao tocar/abrir.
+        private fun stampSuggestion(id: String, stamp: Long) = "$id$SUGGESTION_STAMP$stamp"
+
+        private fun stripSuggestionStamp(id: String): String =
+            if (id.contains(SUGGESTION_STAMP)) id.replace(SUGGESTION_STAMP_REGEX, "") else id
+
+        private fun MutableList<MediaItem>.stripSuggestionStamps() {
+            for (i in indices) {
+                val item = this[i]
+                if (item.mediaId.contains(SUGGESTION_STAMP)) {
+                    this[i] = item.buildUpon().setMediaId(stripSuggestionStamp(item.mediaId)).build()
+                }
+            }
+        }
 
         fun release() {
             scope.cancel()
@@ -319,6 +341,16 @@ class MediaLibrarySessionCallback
 
                 MediaSessionConstants.ACTION_SKIP_PREVIOUS -> {
                     session.player.seekToPrevious()
+                    true
+                }
+
+                MediaSessionConstants.ACTION_TOGGLE_PLAIN_SHUFFLE -> {
+                    togglePlainShuffle()
+                    true
+                }
+
+                MediaSessionConstants.ACTION_TOGGLE_SMART_SHUFFLE -> {
+                    toggleSmartShuffle()
                     true
                 }
                 else -> false
@@ -568,12 +600,14 @@ class MediaLibrarySessionCallback
         override fun onGetChildren(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
-            parentId: String,
+            stampedParentId: String,
             page: Int,
             pageSize: Int,
             params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
             scope.future(Dispatchers.IO) {
+                val parentId = stripSuggestionStamp(stampedParentId)
+                val suggestionStamp = System.currentTimeMillis() / 1000
                 val isCarController = isCarController(session, browser)
                 val configuration = if (isCarController) {
                     androidAutoSettings.currentConfiguration()
@@ -626,7 +660,7 @@ class MediaLibrarySessionCallback
                                 buildList {
                                     add(
                                         queueMediaItem(
-                                            MusicService.LIKED,
+                                            stampSuggestion(MusicService.LIKED, suggestionStamp),
                                             context.getString(R.string.liked_songs),
                                             null,
                                             drawableUri(R.drawable.favorite),
@@ -637,7 +671,7 @@ class MediaLibrarySessionCallback
                                         .forEach { playlist ->
                                             add(
                                                 queueMediaItem(
-                                                    "${MusicService.PLAYLIST}/${playlist.id}",
+                                                    stampSuggestion("${MusicService.PLAYLIST}/${playlist.id}", suggestionStamp),
                                                     playlist.playlist.name,
                                                     context.resources.getQuantityString(
                                                         R.plurals.n_song,
@@ -1061,9 +1095,10 @@ class MediaLibrarySessionCallback
         override fun onGetItem(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
-            mediaId: String,
+            stampedMediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> =
             scope.future(Dispatchers.IO) {
+                val mediaId = stripSuggestionStamp(stampedMediaId)
                 val isCarController = isCarController(session, browser)
                 val result = when {
                     mediaId == MusicService.ROOT -> {
@@ -1402,6 +1437,14 @@ class MediaLibrarySessionCallback
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
             scope.future(Dispatchers.IO) {
+                mediaItems.stripSuggestionStamps()
+                // Pede à página "Para você" que recarregue (com marcas novas) depois de começar a tocar.
+                (mediaSession as? MediaLibraryService.MediaLibrarySession)?.let { library ->
+                    scope.launch(Dispatchers.Main) {
+                        delay(3000)
+                        runCatching { library.notifyChildrenChanged(MusicService.ROOT, Int.MAX_VALUE, null) }
+                    }
+                }
                 // Play from Android Auto
                 val defaultResult =
                     MediaSession.MediaItemsWithStartPosition(emptyList(), startIndex, startPositionMs)
@@ -1687,6 +1730,7 @@ class MediaLibrarySessionCallback
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> =
             scope.future(Dispatchers.IO) {
+                mediaItems.stripSuggestionStamps()
                 mediaItems
                     .flatMap { item ->
                         val query = item.voiceSearchQuery()
@@ -2802,6 +2846,8 @@ class MediaLibrarySessionCallback
             private const val SPOTIFY_CAR_RESOLVE_LIMIT = 20
             private const val SPOTIFY_LIKED_SOURCE_ID = "liked"
             private const val SUGGESTED_PLAYLIST_LIMIT = 20
+            private const val SUGGESTION_STAMP = "~s"
+            private val SUGGESTION_STAMP_REGEX = Regex("~s\\d+")
             private const val AUTO_HOME_PLAYLIST_LIMIT = 20
             private const val HOME_RECENT_WINDOW_MS = 86400000L * 14L
             private const val PLAYLIST_ACTION_SHUFFLE = "_shuffle"

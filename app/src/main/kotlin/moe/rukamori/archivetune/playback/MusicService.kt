@@ -590,7 +590,7 @@ class MusicService :
      */
     private fun carPlaylistAddTarget(): String? =
         queueSourcePlaylistId.value
-            ?: queueOriginPlaylistId.value?.takeIf { player.shuffleModeEnabled && smartShuffleEnabled.value }
+            ?: queueOriginPlaylistId.value
 
     @Volatile
     private var currentSongInTargetPlaylist = false
@@ -1468,6 +1468,8 @@ class MusicService :
             toggleLike = ::toggleLike
             toggleStartRadio = ::toggleStartRadio
             cycleShuffleMode = ::cycleShuffleMode
+            togglePlainShuffle = ::togglePlainShuffle
+            toggleSmartShuffle = ::toggleSmartShuffle
             addToSourcePlaylist = {
                 scope.launch {
                     addCurrentSongToSourcePlaylist()
@@ -3760,15 +3762,7 @@ class MusicService :
                 // (ação principal no lugar de "anterior"), resto na fileira extra. Os botões de
                 // voltar/avançar segundos da notificação ficam de fora no carro.
                 val carButtons = buildAndroidAutoButtons(androidAutoSettings.currentConfiguration())
-                val carCommands = carButtons.mapNotNull { it.sessionCommand?.customAction }.toSet()
-                val extraButtons =
-                    notificationButtons.filter {
-                        val action = it.sessionCommand?.customAction
-                        action !in carCommands &&
-                            action != moe.rukamori.archivetune.constants.MediaSessionConstants.ACTION_SEEK_BACK_INCREMENT &&
-                            action != moe.rukamori.archivetune.constants.MediaSessionConstants.ACTION_SEEK_FORWARD_INCREMENT
-                    }
-                mediaSession.setMediaButtonPreferences(carButtons + extraButtons)
+                mediaSession.setMediaButtonPreferences(carButtons)
                 carLayoutApplied = true
             } else {
                 carLayoutApplied = false
@@ -4055,80 +4049,74 @@ class MusicService :
             }
     }
 
-    private fun buildAndroidAutoButtons(configuration: AndroidAutoConfiguration): List<CommandButton> =
-        listOf(configuration.primaryAction, configuration.secondaryAction)
-            .filter { it != AndroidAutoCustomAction.NONE }
-            .distinct()
-            .mapIndexed { index, action ->
-                when (action) {
-                    AndroidAutoCustomAction.LIKE -> if (carPlaylistAddTarget() != null) {
-                        CommandButton.Builder()
-                            .setDisplayName(getString(R.string.add_to_playlist))
-                            .setIconResId(if (currentSongInTargetPlaylist) R.drawable.done else R.drawable.playlist_add)
-                            .setSessionCommand(CommandAddToSourcePlaylist)
-                            .setEnabled(currentSong.value != null)
-                    } else CommandButton.Builder()
-                        .setDisplayName(
-                            getString(if (currentSong.value?.song?.liked == true) R.string.action_remove_like else R.string.action_like),
-                        )
-                        .setIconResId(
-                            if (currentSong.value?.song?.liked == true) R.drawable.favorite else R.drawable.favorite_border,
-                        )
-                        .setSessionCommand(CommandToggleLike)
-                        .setEnabled(currentSong.value != null)
-                    AndroidAutoCustomAction.START_RADIO -> CommandButton.Builder()
-                        .setDisplayName(getString(R.string.start_radio))
-                        .setIconResId(R.drawable.radio)
-                        .setSessionCommand(CommandToggleStartRadio)
-                        .setEnabled(currentSong.value != null && currentMediaMetadata.value?.isPodcast != true)
-                    AndroidAutoCustomAction.SHUFFLE -> CommandButton.Builder()
-                        .setDisplayName(
-                            shuffleButtonLabel(),
-                        )
-                        .setIconResId(shuffleButtonIcon())
-                        .setSessionCommand(CommandToggleShuffle)
-                    AndroidAutoCustomAction.REPEAT -> CommandButton.Builder()
-                        .setDisplayName(
-                            getString(
-                                when (player.repeatMode) {
-                                    REPEAT_MODE_ONE -> R.string.repeat_mode_one
-                                    REPEAT_MODE_ALL -> R.string.repeat_mode_all
-                                    else -> R.string.repeat_mode_off
-                                },
-                            ),
-                        )
-                        .setIconResId(
-                            when (player.repeatMode) {
-                                REPEAT_MODE_ONE -> R.drawable.repeat_one_on
-                                REPEAT_MODE_ALL -> R.drawable.repeat_on
-                                else -> R.drawable.repeat
-                            },
-                        )
-                        .setSessionCommand(CommandToggleRepeatMode)
-                    AndroidAutoCustomAction.NONE -> error("None is not a media button")
-                }
-                    // Tela dividida do Android Auto: a ação principal ocupa a posição
-                    // do botão "anterior" (à esquerda do play/pausa); "próxima" continua
-                    // à direita. As demais ações ficam só no player em tela cheia.
-                    .setSlots(if (index == 0) CommandButton.SLOT_BACK else CommandButton.SLOT_OVERFLOW)
-                    .build()
+    /**
+     * Botões do Android Auto (fixos, não dependem da configuração do app):
+     * meia tela: [❤ ou adicionar à playlist] · play/pausa · próxima;
+     * tela cheia (fileira extra): anterior, aleatório, aleatório inteligente, rádio, repetir.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    private fun buildAndroidAutoButtons(configuration: AndroidAutoConfiguration): List<CommandButton> {
+        val hasSong = currentSong.value != null
+        val shuffleOn = player.shuffleModeEnabled
+        val smartOn = shuffleOn && smartShuffleEnabled.value
+        val primary =
+            if (carPlaylistAddTarget() != null) {
+                CommandButton.Builder()
+                    .setDisplayName(
+                        getString(if (currentSongInTargetPlaylist) R.string.already_in_source_playlist_short else R.string.add_to_playlist),
+                    )
+                    .setIconResId(if (currentSongInTargetPlaylist) R.drawable.done else R.drawable.playlist_add)
+                    .setSessionCommand(CommandAddToSourcePlaylist)
+                    .setEnabled(hasSong)
+            } else {
+                val liked = currentSong.value?.song?.liked == true
+                CommandButton.Builder()
+                    .setDisplayName(getString(if (liked) R.string.action_remove_like else R.string.action_like))
+                    .setIconResId(if (liked) R.drawable.favorite else R.drawable.favorite_border)
+                    .setSessionCommand(CommandToggleLike)
+                    .setEnabled(hasSong)
             }
-            .let { buttons ->
-                if (buttons.isEmpty()) {
-                    buttons
-                } else {
-                    // A posição de "anterior" foi ocupada pela ação principal: oferece
-                    // "voltar" na fileira extra do player em tela cheia.
-                    buttons.take(1) +
-                        CommandButton.Builder()
-                            .setDisplayName(getString(R.string.widget_previous))
-                            .setIconResId(R.drawable.skip_previous)
-                            .setSessionCommand(CommandSkipPrevious)
-                            .setSlots(CommandButton.SLOT_OVERFLOW)
-                            .build() +
-                        buttons.drop(1)
-                }
-            }
+        val overflow = listOf(
+            CommandButton.Builder()
+                .setDisplayName(getString(R.string.widget_previous))
+                .setIconResId(R.drawable.skip_previous)
+                .setSessionCommand(CommandSkipPrevious),
+            CommandButton.Builder()
+                .setDisplayName(getString(if (shuffleOn && !smartOn) R.string.action_shuffle_off else R.string.action_shuffle_on))
+                .setIconResId(if (shuffleOn && !smartOn) R.drawable.shuffle_on else R.drawable.shuffle)
+                .setSessionCommand(moe.rukamori.archivetune.constants.MediaSessionConstants.CommandTogglePlainShuffle),
+            CommandButton.Builder()
+                .setDisplayName(getString(R.string.smart_shuffle))
+                .setIconResId(if (smartOn) R.drawable.smart_shuffle_car_on else R.drawable.smart_shuffle_car)
+                .setSessionCommand(moe.rukamori.archivetune.constants.MediaSessionConstants.CommandToggleSmartShuffle)
+                .setEnabled(smartOn || canUseSmartShuffle()),
+            CommandButton.Builder()
+                .setDisplayName(getString(R.string.start_radio))
+                .setIconResId(R.drawable.radio)
+                .setSessionCommand(CommandToggleStartRadio)
+                .setEnabled(hasSong && currentMediaMetadata.value?.isPodcast != true),
+            CommandButton.Builder()
+                .setDisplayName(
+                    getString(
+                        when (player.repeatMode) {
+                            REPEAT_MODE_ONE -> R.string.repeat_mode_one
+                            REPEAT_MODE_ALL -> R.string.repeat_mode_all
+                            else -> R.string.repeat_mode_off
+                        },
+                    ),
+                )
+                .setIconResId(
+                    when (player.repeatMode) {
+                        REPEAT_MODE_ONE -> R.drawable.repeat_one_on
+                        REPEAT_MODE_ALL -> R.drawable.repeat_on
+                        else -> R.drawable.repeat
+                    },
+                )
+                .setSessionCommand(CommandToggleRepeatMode),
+        )
+        return listOf(primary.setSlots(CommandButton.SLOT_BACK).build()) +
+            overflow.map { it.setSlots(CommandButton.SLOT_OVERFLOW).build() }
+    }
 
     private suspend fun recoverSong(
         mediaId: String,
@@ -4526,6 +4514,29 @@ class MusicService :
                 player.shuffleModeEnabled = false
             }
         }
+    }
+
+    /** Botão "Aleatório" do carro: liga o aleatório comum ou desliga. */
+    fun togglePlainShuffle() {
+        if (player.shuffleModeEnabled && !smartShuffleEnabled.value) {
+            player.shuffleModeEnabled = false
+        } else {
+            setSmartShuffle(false)
+            player.shuffleModeEnabled = true
+        }
+        updateNotification()
+    }
+
+    /** Botão "Aleatório inteligente" do carro: liga (com recomendações) ou desliga. */
+    fun toggleSmartShuffle() {
+        if (player.shuffleModeEnabled && smartShuffleEnabled.value) {
+            setSmartShuffle(false)
+            player.shuffleModeEnabled = false
+        } else if (canUseSmartShuffle()) {
+            player.shuffleModeEnabled = true
+            setSmartShuffle(true)
+        }
+        updateNotification()
     }
 
     private fun canUseSmartShuffle(): Boolean =

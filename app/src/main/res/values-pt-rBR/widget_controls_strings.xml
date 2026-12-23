@@ -6,5 +6,6 @@
     <string name="add_to_source_playlist">Adicionar a %1$s</string>
     <string name="added_to_source_playlist">Adicionada a %1$s</string>
     <string name="already_in_source_playlist">Já está em %1$s</string>
+    <string name="already_in_source_playlist_short">Já está na playlist</string>
     <string name="add_to_source_playlist_failed">Não foi possível adicionar à playlist</string>
 </resources>

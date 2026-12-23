@@ -23,6 +23,8 @@ object MediaSessionConstants {
     const val ACTION_SEEK_FORWARD_INCREMENT = "SEEK_FORWARD_INCREMENT"
     const val ACTION_SKIP_PREVIOUS = "SKIP_PREVIOUS"
     const val ACTION_ADD_TO_SOURCE_PLAYLIST = "ADD_TO_SOURCE_PLAYLIST"
+    const val ACTION_TOGGLE_PLAIN_SHUFFLE = "TOGGLE_PLAIN_SHUFFLE"
+    const val ACTION_TOGGLE_SMART_SHUFFLE = "TOGGLE_SMART_SHUFFLE"
     val CommandToggleLibrary = SessionCommand(ACTION_TOGGLE_LIBRARY, Bundle.EMPTY)
     val CommandToggleLike = SessionCommand(ACTION_TOGGLE_LIKE, Bundle.EMPTY)
     val CommandToggleStartRadio = SessionCommand(ACTION_TOGGLE_START_RADIO, Bundle.EMPTY)
@@ -35,4 +37,6 @@ object MediaSessionConstants {
     val CommandSeekForwardIncrement = SessionCommand(ACTION_SEEK_FORWARD_INCREMENT, Bundle.EMPTY)
     val CommandSkipPrevious = SessionCommand(ACTION_SKIP_PREVIOUS, Bundle.EMPTY)
     val CommandAddToSourcePlaylist = SessionCommand(ACTION_ADD_TO_SOURCE_PLAYLIST, Bundle.EMPTY)
+    val CommandTogglePlainShuffle = SessionCommand(ACTION_TOGGLE_PLAIN_SHUFFLE, Bundle.EMPTY)
+    val CommandToggleSmartShuffle = SessionCommand(ACTION_TOGGLE_SMART_SHUFFLE, Bundle.EMPTY)
 }
