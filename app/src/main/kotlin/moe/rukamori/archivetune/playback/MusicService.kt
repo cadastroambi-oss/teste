@@ -4983,6 +4983,8 @@ class MusicService :
     }
 
     fun onInfiniteQueueEnabled() {
+        // Com "repetir" ligado a fila deve recomeçar, não ganhar músicas parecidas no fim.
+        if (player.repeatMode != REPEAT_MODE_OFF) return
         val metadata = player.currentMetadata ?: return
         if (metadata.isPodcast || isCurrentPlaybackItemLocal(metadata) || isTogetherGuestSession()) return
         if (infiniteQueueJob?.isActive == true || recommendationRequest?.isActive == true ||
